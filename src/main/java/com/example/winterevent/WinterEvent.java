@@ -2,8 +2,11 @@
 package com.example.winterevent;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -15,14 +18,16 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 public class WinterEvent extends JavaPlugin implements CommandExecutor {
@@ -30,7 +35,9 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     private boolean enabled;
 
     private int snowChunkCursor = 0;
-    private int particleChunkCursor = 0;
+
+    private final Set<UUID> coldSlowPlayers = new HashSet<>();
+    private final Set<UUID> darknessPlayers = new HashSet<>();
 
     private static final Set<Material> HEAT_BLOCKS = EnumSet.of(
             Material.CAMPFIRE,
@@ -40,6 +47,8 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             Material.LAVA,
             Material.TORCH,
             Material.WALL_TORCH,
+            Material.SOUL_TORCH,
+            Material.SOUL_WALL_TORCH,
             Material.LANTERN,
             Material.SOUL_LANTERN
     );
@@ -49,18 +58,22 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             Material.IRON_CHESTPLATE,
             Material.IRON_LEGGINGS,
             Material.IRON_BOOTS,
+
             Material.GOLDEN_HELMET,
             Material.GOLDEN_CHESTPLATE,
             Material.GOLDEN_LEGGINGS,
             Material.GOLDEN_BOOTS,
+
             Material.CHAINMAIL_HELMET,
             Material.CHAINMAIL_CHESTPLATE,
             Material.CHAINMAIL_LEGGINGS,
             Material.CHAINMAIL_BOOTS,
+
             Material.DIAMOND_HELMET,
             Material.DIAMOND_CHESTPLATE,
             Material.DIAMOND_LEGGINGS,
             Material.DIAMOND_BOOTS,
+
             Material.NETHERITE_HELMET,
             Material.NETHERITE_CHESTPLATE,
             Material.NETHERITE_LEGGINGS,
@@ -73,33 +86,56 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         enabled = getConfig().getBoolean("enabled", true);
 
-        if (getCommand("winter") != null) {
-            getCommand("winter").setExecutor(this);
-        } else {
-            getLogger().severe("Команда winter не найдена в plugin.yml!");
-        }
+        getCommand("winter").setExecutor(this);
 
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (enabled) {
-                processSnowAccumulation();
-            }
-        }, 200L, 200L);
+        // Накопление снега: каждые 10 секунд.
+        Bukkit.getScheduler().runTaskTimer(
+                this,
+                () -> {
+                    if (enabled) {
+                        processSnowAccumulation();
+                    }
+                },
+                200L,
+                200L
+        );
 
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (enabled) {
-                processSnowParticles();
-            }
-        }, 10L, 10L);
+        // Частицы снега: каждые полсекунды.
+        Bukkit.getScheduler().runTaskTimer(
+                this,
+                () -> {
+                    if (enabled) {
+                        processSnowParticles();
+                    }
+                },
+                10L,
+                10L
+        );
 
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (!enabled) return;
-
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                checkPlayerTemperature(player);
-            }
-        }, 20L, 20L);
+        // Проверка температуры и ночной видимости.
+        Bukkit.getScheduler().runTaskTimer(
+                this,
+                () -> {
+                    if (enabled) {
+                        for (Player player : Bukkit.getOnlinePlayers()) {
+                            checkPlayerTemperature(player);
+                            checkNightVisibility(player);
+                        }
+                    }
+                },
+                20L,
+                20L
+        );
 
         getLogger().info("WinterEvent включён!");
+    }
+
+    @Override
+    public void onDisable() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            removeColdEffect(player);
+            removeDarkness(player);
+        }
     }
 
     // =====================================================
@@ -130,21 +166,25 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         List<Chunk> chunks = getLoadedNormalChunks();
 
         if (chunks.isEmpty()) {
-            snowChunkCursor = 0;
             return;
-        }
-
-        if (snowChunkCursor >= chunks.size()) {
-            snowChunkCursor = 0;
         }
 
         int amount = Math.min(16, chunks.size());
 
         for (int i = 0; i < amount; i++) {
+
+            if (snowChunkCursor >= chunks.size()) {
+                snowChunkCursor = 0;
+            }
+
             Chunk chunk = chunks.get(snowChunkCursor);
+
+            snowChunkCursor++;
+
             World world = chunk.getWorld();
 
             for (int attempt = 0; attempt < 2; attempt++) {
+
                 int x = (chunk.getX() << 4)
                         + ThreadLocalRandom.current().nextInt(16);
 
@@ -153,112 +193,187 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
                 accumulateSnow(world, x, z);
             }
-
-            snowChunkCursor++;
-
-            if (snowChunkCursor >= chunks.size()) {
-                snowChunkCursor = 0;
-            }
         }
     }
 
     private void accumulateSnow(World world, int x, int z) {
+
         Block highest = world.getHighestBlockAt(x, z);
+        Material type = highest.getType();
 
-        if (highest.getType() == Material.SNOW) {
-            if (highest.getBlockData() instanceof Snow snow) {
-                int layers = snow.getLayers();
+        if (type == Material.SNOW) {
 
-                if (layers < 8) {
-                    snow.setLayers(layers + 1);
-                    highest.setBlockData(snow);
-                }
+            Snow snow = (Snow) highest.getBlockData();
+
+            if (snow.getLayers() < 8) {
+                snow.setLayers(snow.getLayers() + 1);
+                highest.setBlockData(snow);
             }
 
-            return;
-        }
+        } else if (type.isSolid()) {
 
-        if (!highest.getType().isSolid()) {
-            return;
-        }
+            Block above = highest.getRelative(0, 1, 0);
 
-        int snowY = highest.getY() + 1;
-
-        if (snowY >= world.getMaxHeight()) {
-            return;
-        }
-
-        Block above = world.getBlockAt(x, snowY, z);
-
-        if (above.getType() == Material.AIR) {
-            above.setType(Material.SNOW);
+            if (above.getType() == Material.AIR) {
+                above.setType(Material.SNOW);
+            }
         }
     }
 
     // =====================================================
-    // ЧАСТИЦЫ СНЕГОПАДА
+    // СНЕГОПАД И МЕТЕЛЬ
     // =====================================================
 
     private void processSnowParticles() {
-        List<Chunk> chunks = getLoadedNormalChunks();
 
-        if (chunks.isEmpty()) {
-            particleChunkCursor = 0;
-            return;
-        }
+        ThreadLocalRandom random = ThreadLocalRandom.current();
 
-        if (particleChunkCursor >= chunks.size()) {
-            particleChunkCursor = 0;
-        }
+        for (Player player : Bukkit.getOnlinePlayers()) {
 
-        int amount = Math.min(6, chunks.size());
-
-        for (int i = 0; i < amount; i++) {
-            Chunk chunk = chunks.get(particleChunkCursor);
-            World world = chunk.getWorld();
-
-            for (int particle = 0; particle < 3; particle++) {
-                int x = (chunk.getX() << 4)
-                        + ThreadLocalRandom.current().nextInt(16);
-
-                int z = (chunk.getZ() << 4)
-                        + ThreadLocalRandom.current().nextInt(16);
-
-                int highestY = world.getHighestBlockYAt(x, z);
-
-                double y = highestY + ThreadLocalRandom.current()
-                        .nextDouble(2, 8);
-
-                y = Math.min(y, world.getMaxHeight() - 1);
-
-                world.spawnParticle(
-                        Particle.SNOWFLAKE,
-                        x + 0.5,
-                        y,
-                        z + 0.5,
-                        1,
-                        0.35,
-                        0.5,
-                        0.35,
-                        0.01
-                );
+            if (player.getWorld().getEnvironment()
+                    != World.Environment.NORMAL) {
+                continue;
             }
 
-            particleChunkCursor++;
+            World world = player.getWorld();
 
-            if (particleChunkCursor >= chunks.size()) {
-                particleChunkCursor = 0;
+            long time = world.getTime();
+
+            boolean night = time >= 13000 && time <= 23000;
+
+            int particleCount;
+
+            if (night) {
+                // Обычная ночная метель.
+                particleCount = 70;
+
+                // Периодические сильные порывы ветра.
+                if (random.nextInt(5) == 0) {
+                    particleCount = 130;
+                }
+
+            } else {
+                // Днём снег значительно слабее.
+                particleCount = 15;
             }
+
+            Location location = player.getLocation().clone();
+
+            location.add(
+                    0,
+                    3,
+                    0
+            );
+
+            double spreadX = night ? 9.0 : 6.0;
+            double spreadY = night ? 5.0 : 3.0;
+            double spreadZ = night ? 9.0 : 6.0;
+
+            double speed = night ? 0.06 : 0.02;
+
+            player.spawnParticle(
+                    Particle.SNOWFLAKE,
+                    location,
+                    particleCount,
+                    spreadX,
+                    spreadY,
+                    spreadZ,
+                    speed
+            );
         }
     }
 
     // =====================================================
-    // СИСТЕМА ХОЛОДА
+    // НОЧНАЯ ВИДИМОСТЬ
+    // =====================================================
+
+    private void checkNightVisibility(Player player) {
+
+        if (player.getGameMode() == GameMode.CREATIVE
+                || player.getGameMode() == GameMode.SPECTATOR) {
+
+            removeDarkness(player);
+            return;
+        }
+
+        World world = player.getWorld();
+
+        if (world.getEnvironment() != World.Environment.NORMAL) {
+            removeDarkness(player);
+            return;
+        }
+
+        long time = world.getTime();
+
+        boolean night = time >= 13000 && time <= 23000;
+
+        if (!night) {
+            removeDarkness(player);
+            return;
+        }
+
+        // Факел или фонарь в любой руке.
+        boolean hasHandLight = hasLightItem(player);
+
+        // Уровень освещения непосредственно возле игрока.
+        int lightLevel = player.getLocation()
+                .getBlock()
+                .getLightLevel();
+
+        // Если есть свет — убираем темноту.
+        if (hasHandLight || lightLevel >= 8) {
+            removeDarkness(player);
+            return;
+        }
+
+        // В темноте ночью становится трудно видеть дорогу.
+        player.addPotionEffect(
+                new PotionEffect(
+                        PotionEffectType.DARKNESS,
+                        40,
+                        0,
+                        true,
+                        false,
+                        false
+                )
+        );
+
+        darknessPlayers.add(player.getUniqueId());
+    }
+
+    private boolean hasLightItem(Player player) {
+
+        ItemStack mainHand = player.getInventory().getItemInMainHand();
+        ItemStack offHand = player.getInventory().getItemInOffHand();
+
+        return isLightItem(mainHand.getType())
+                || isLightItem(offHand.getType());
+    }
+
+    private boolean isLightItem(Material material) {
+
+        return material == Material.TORCH
+                || material == Material.SOUL_TORCH
+                || material == Material.LANTERN
+                || material == Material.SOUL_LANTERN;
+    }
+
+    private void removeDarkness(Player player) {
+
+        if (darknessPlayers.remove(player.getUniqueId())) {
+            player.removePotionEffect(PotionEffectType.DARKNESS);
+        }
+    }
+
+    // =====================================================
+    // СИСТЕМА ЗАМЕРЗАНИЯ
     // =====================================================
 
     private void checkPlayerTemperature(Player player) {
-        if (player.getGameMode().name().equals("CREATIVE")
-                || player.getGameMode().name().equals("SPECTATOR")) {
+
+        if (player.getGameMode() == GameMode.CREATIVE
+                || player.getGameMode() == GameMode.SPECTATOR) {
+
             removeColdEffect(player);
             return;
         }
@@ -272,127 +387,123 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         Location location = player.getLocation();
 
-        boolean outdoors =
-                world.getHighestBlockYAt(location) <= location.getBlockY();
+        int highestY = world.getHighestBlockYAt(location);
+
+        boolean outdoors = highestY <= location.getBlockY();
 
         if (!outdoors) {
-            reduceFreeze(player, 40);
+            reduceFreeze(player);
             removeColdEffect(player);
-            player.sendActionBar(Component.text("§aВы находитесь под укрытием"));
             return;
         }
 
         if (hasFullLeatherArmor(player)) {
-            reduceFreeze(player, 40);
+            reduceFreeze(player);
             removeColdEffect(player);
-
-            player.sendActionBar(
-                    Component.text("§aКожаная броня защищает от холода")
-            );
             return;
         }
 
-        if (isNearHeat(location)) {
-            reduceFreeze(player, 40);
+        if (isNearHeat(player)) {
+            reduceFreeze(player);
             removeColdEffect(player);
-
-            player.sendActionBar(
-                    Component.text("§6Вы согреваетесь возле источника тепла")
-            );
             return;
         }
 
-        if (hasHeavyArmor(player)) {
-            player.setFreezeTicks(
-                    Math.min(
-                            player.getMaxFreezeTicks(),
-                            player.getFreezeTicks() + 35
-                    )
-            );
+        int freezeIncrease = hasHeavyArmor(player) ? 35 : 20;
 
-            player.sendActionBar(
-                    Component.text("§cТяжёлая броня ускоряет замерзание!")
-            );
-        } else {
-            player.setFreezeTicks(
-                    Math.min(
-                            player.getMaxFreezeTicks(),
-                            player.getFreezeTicks() + 20
-                    )
-            );
-
-            player.sendActionBar(
-                    Component.text("§bВам холодно! Найдите укрытие или тепло.")
-            );
-        }
+        player.setFreezeTicks(
+                Math.min(
+                        player.getMaxFreezeTicks(),
+                        player.getFreezeTicks() + freezeIncrease
+                )
+        );
 
         applyColdEffect(player);
     }
 
-    // =====================================================
-    // НОВЫЙ ЭФФЕКТ ЗАМЕРЗАНИЯ
-    // =====================================================
-
     private void applyColdEffect(Player player) {
-        int freeze = player.getFreezeTicks();
+
+        int freezeTicks = player.getFreezeTicks();
         int maxFreeze = player.getMaxFreezeTicks();
 
-        if (maxFreeze <= 0) return;
-
-        double percentage = (double) freeze / maxFreeze;
+        double percentage = (double) freezeTicks / maxFreeze;
 
         if (percentage >= 0.80) {
-            player.addPotionEffect(new PotionEffect(
-                    PotionEffectType.SLOWNESS,
-                    60,
-                    1,
-                    true,
-                    false,
-                    true
-            ));
+
+            player.addPotionEffect(
+                    new PotionEffect(
+                            PotionEffectType.SLOWNESS,
+                            60,
+                            1,
+                            true,
+                            false,
+                            true
+                    )
+            );
+
+            coldSlowPlayers.add(player.getUniqueId());
+
         } else if (percentage >= 0.50) {
-            player.addPotionEffect(new PotionEffect(
-                    PotionEffectType.SLOWNESS,
-                    60,
-                    0,
-                    true,
-                    false,
-                    true
-            ));
+
+            player.addPotionEffect(
+                    new PotionEffect(
+                            PotionEffectType.SLOWNESS,
+                            60,
+                            0,
+                            true,
+                            false,
+                            true
+                    )
+            );
+
+            coldSlowPlayers.add(player.getUniqueId());
+
         } else if (percentage < 0.40) {
             removeColdEffect(player);
         }
     }
 
     private void removeColdEffect(Player player) {
-        player.removePotionEffect(PotionEffectType.SLOWNESS);
+
+        if (coldSlowPlayers.remove(player.getUniqueId())) {
+            player.removePotionEffect(PotionEffectType.SLOWNESS);
+        }
+    }
+
+    private void reduceFreeze(Player player) {
+
+        player.setFreezeTicks(
+                Math.max(0, player.getFreezeTicks() - 40)
+        );
     }
 
     // =====================================================
-    // КОЖАНАЯ БРОНЯ
+    // БРОНЯ
     // =====================================================
 
     private boolean hasFullLeatherArmor(Player player) {
+
         ItemStack[] armor = player.getInventory().getArmorContents();
 
-        if (armor.length < 4) return false;
+        if (armor.length < 4) {
+            return false;
+        }
 
-        return armor[0] != null
-                && armor[0].getType() == Material.LEATHER_BOOTS
-                && armor[1] != null
-                && armor[1].getType() == Material.LEATHER_LEGGINGS
-                && armor[2] != null
-                && armor[2].getType() == Material.LEATHER_CHESTPLATE
-                && armor[3] != null
-                && armor[3].getType() == Material.LEATHER_HELMET;
+        for (ItemStack item : armor) {
+
+            if (item == null
+                    || !item.getType().name().startsWith("LEATHER_")) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    // =====================================================
-    // ТЯЖЁЛАЯ БРОНЯ
-    // =====================================================
-
     private boolean hasHeavyArmor(Player player) {
+
         for (ItemStack item : player.getInventory().getArmorContents()) {
+
             if (item != null && HEAVY_ARMOR.contains(item.getType())) {
                 return true;
             }
@@ -405,30 +516,27 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     // ИСТОЧНИКИ ТЕПЛА
     // =====================================================
 
-    private boolean isNearHeat(Location location) {
-        World world = location.getWorld();
+    private boolean isNearHeat(Player player) {
 
-        if (world == null) return false;
+        Location location = player.getLocation();
 
-        int centerX = location.getBlockX();
-        int centerY = location.getBlockY();
-        int centerZ = location.getBlockZ();
+        World world = player.getWorld();
 
-        for (int x = -4; x <= 4; x++) {
-            for (int y = -4; y <= 4; y++) {
-                for (int z = -4; z <= 4; z++) {
+        int x = location.getBlockX();
+        int y = location.getBlockY();
+        int z = location.getBlockZ();
 
-                    if (x * x + y * y + z * z > 16) {
-                        continue;
-                    }
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dy = -4; dy <= 4; dy++) {
+                for (int dz = -4; dz <= 4; dz++) {
 
-                    Material material = world.getBlockAt(
-                            centerX + x,
-                            centerY + y,
-                            centerZ + z
+                    Material type = world.getBlockAt(
+                            x + dx,
+                            y + dy,
+                            z + dz
                     ).getType();
 
-                    if (HEAT_BLOCKS.contains(material)) {
+                    if (HEAT_BLOCKS.contains(type)) {
                         return true;
                     }
                 }
@@ -439,17 +547,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     }
 
     // =====================================================
-    // УМЕНЬШЕНИЕ ЗАМЕРЗАНИЯ
-    // =====================================================
-
-    private void reduceFreeze(Player player, int amount) {
-        player.setFreezeTicks(
-                Math.max(0, player.getFreezeTicks() - amount)
-        );
-    }
-
-    // =====================================================
-    // КОМАНДА /WINTER
+    // КОМАНДЫ
     // =====================================================
 
     @Override
@@ -459,43 +557,71 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             String label,
             String[] args
     ) {
+
         if (!sender.hasPermission("winterevent.admin")) {
-            sender.sendMessage("§cУ вас нет прав на эту команду!");
+            sender.sendMessage(
+                    Component.text(
+                            "У тебя нет прав!",
+                            NamedTextColor.RED
+                    )
+            );
+
             return true;
         }
 
-        if (args.length != 1) {
-            sender.sendMessage("§eИспользование: /winter <on|off>");
+        if (args.length == 0) {
+            sender.sendMessage(
+                    Component.text(
+                            "Использование: /winter <on|off>",
+                            NamedTextColor.YELLOW
+                    )
+            );
+
             return true;
         }
 
         if (args[0].equalsIgnoreCase("on")) {
+
             enabled = true;
 
             getConfig().set("enabled", true);
             saveConfig();
 
-            sender.sendMessage("§aЗимний эффект включён!");
+            sender.sendMessage(
+                    Component.text(
+                            "Зимнее событие включено!",
+                            NamedTextColor.GREEN
+                    )
+            );
+
             return true;
         }
 
         if (args[0].equalsIgnoreCase("off")) {
-            enabled = false;
 
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                removeColdEffect(player);
-            }
+            enabled = false;
 
             getConfig().set("enabled", false);
             saveConfig();
 
-            sender.sendMessage("§cЗимний эффект выключен!");
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                removeColdEffect(player);
+                removeDarkness(player);
+            }
+
+            sender.sendMessage(
+                    Component.text(
+                            "Зимнее событие выключено!",
+                            NamedTextColor.RED
+                    )
+            );
+
             return true;
         }
 
-        sender.sendMessage("§eИспользование: /winter <on|off>");
         return true;
     }
 }
+
 
 
