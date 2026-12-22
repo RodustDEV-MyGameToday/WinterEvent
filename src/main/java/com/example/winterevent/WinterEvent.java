@@ -499,4 +499,3 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 }
 
 
-
