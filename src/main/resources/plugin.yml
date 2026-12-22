@@ -1,13 +1,14 @@
-
 name: WinterEvent
 version: 1.0.0
 main: com.example.winterevent.WinterEvent
-description: Winter weather and snow accumulation
+api-version: '26.3'
+
 commands:
   winter:
     description: Управление зимним событием
     usage: /winter <on|off>
     permission: winterevent.admin
+
 permissions:
   winterevent.admin:
     description: Управление зимним событием
