@@ -1,0 +1,12 @@
+name: WinterEvent
+version: 1.0.0
+main: com.example.winterevent.WinterEvent
+api-version: "26.3"
+commands:
+  winter:
+    description: Toggle winter event
+    usage: /winter <on|off>
+    permission: winterevent.admin
+permissions:
+  winterevent.admin:
+    default: op
