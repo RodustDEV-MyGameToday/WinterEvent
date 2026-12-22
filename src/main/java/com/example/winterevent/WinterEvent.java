@@ -16,6 +16,8 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -30,7 +32,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     private int snowChunkCursor = 0;
     private int particleChunkCursor = 0;
 
-    // Блоки, возле которых игрок согревается
     private static final Set<Material> HEAT_BLOCKS = EnumSet.of(
             Material.CAMPFIRE,
             Material.SOUL_CAMPFIRE,
@@ -43,28 +44,23 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             Material.SOUL_LANTERN
     );
 
-    // Материалы тяжёлой брони
     private static final Set<Material> HEAVY_ARMOR = EnumSet.of(
             Material.IRON_HELMET,
             Material.IRON_CHESTPLATE,
             Material.IRON_LEGGINGS,
             Material.IRON_BOOTS,
-
             Material.GOLDEN_HELMET,
             Material.GOLDEN_CHESTPLATE,
             Material.GOLDEN_LEGGINGS,
             Material.GOLDEN_BOOTS,
-
             Material.CHAINMAIL_HELMET,
             Material.CHAINMAIL_CHESTPLATE,
             Material.CHAINMAIL_LEGGINGS,
             Material.CHAINMAIL_BOOTS,
-
             Material.DIAMOND_HELMET,
             Material.DIAMOND_CHESTPLATE,
             Material.DIAMOND_LEGGINGS,
             Material.DIAMOND_BOOTS,
-
             Material.NETHERITE_HELMET,
             Material.NETHERITE_CHESTPLATE,
             Material.NETHERITE_LEGGINGS,
@@ -83,45 +79,31 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             getLogger().severe("Команда winter не найдена в plugin.yml!");
         }
 
-        // Накопление снега во всех загруженных чанках.
-        // Запускается каждые 10 секунд.
         Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (!enabled) {
-                return;
+            if (enabled) {
+                processSnowAccumulation();
             }
-
-            processSnowAccumulation();
-
         }, 200L, 200L);
 
-        // Частицы снегопада во всех загруженных чанках.
-        // Запускается каждые 10 тиков.
         Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (!enabled) {
-                return;
+            if (enabled) {
+                processSnowParticles();
             }
-
-            processSnowParticles();
-
         }, 10L, 10L);
 
-        // Проверка температуры игроков каждую секунду.
         Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (!enabled) {
-                return;
-            }
+            if (!enabled) return;
 
             for (Player player : Bukkit.getOnlinePlayers()) {
                 checkPlayerTemperature(player);
             }
-
         }, 20L, 20L);
 
         getLogger().info("WinterEvent включён!");
     }
 
     // =====================================================
-    // СНЕГ ВО ВСЕХ ЗАГРУЖЕННЫХ ЧАНКАХ
+    // ЗАГРУЖЕННЫЕ ЧАНКИ
     // =====================================================
 
     private List<Chunk> getLoadedNormalChunks() {
@@ -132,8 +114,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
                 continue;
             }
 
-            // Получаем только уже загруженные чанки.
-            // Новые чанки принудительно не загружаются.
             for (Chunk chunk : world.getLoadedChunks()) {
                 chunks.add(chunk);
             }
@@ -158,15 +138,12 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             snowChunkCursor = 0;
         }
 
-        // За один запуск обрабатываем максимум 16 чанков.
         int amount = Math.min(16, chunks.size());
 
         for (int i = 0; i < amount; i++) {
             Chunk chunk = chunks.get(snowChunkCursor);
-
             World world = chunk.getWorld();
 
-            // Две случайные попытки на каждый чанк.
             for (int attempt = 0; attempt < 2; attempt++) {
                 int x = (chunk.getX() << 4)
                         + ThreadLocalRandom.current().nextInt(16);
@@ -188,7 +165,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     private void accumulateSnow(World world, int x, int z) {
         Block highest = world.getHighestBlockAt(x, z);
 
-        // Если сверху уже лежит снег, увеличиваем его толщину.
         if (highest.getType() == Material.SNOW) {
             if (highest.getBlockData() instanceof Snow snow) {
                 int layers = snow.getLayers();
@@ -202,7 +178,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             return;
         }
 
-        // Проверяем возможность разместить новый слой снега.
         if (!highest.getType().isSolid()) {
             return;
         }
@@ -236,7 +211,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             particleChunkCursor = 0;
         }
 
-        // За один запуск обрабатываем максимум 6 чанков.
         int amount = Math.min(6, chunks.size());
 
         for (int i = 0; i < amount; i++) {
@@ -285,51 +259,49 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     private void checkPlayerTemperature(Player player) {
         if (player.getGameMode().name().equals("CREATIVE")
                 || player.getGameMode().name().equals("SPECTATOR")) {
+            removeColdEffect(player);
             return;
         }
 
         World world = player.getWorld();
 
-        // Холод действует только в обычном мире.
         if (world.getEnvironment() != World.Environment.NORMAL) {
+            removeColdEffect(player);
             return;
         }
 
         Location location = player.getLocation();
 
-        // Проверяем, находится ли игрок под открытым небом.
         boolean outdoors =
                 world.getHighestBlockYAt(location) <= location.getBlockY();
 
-        // Под крышей холод не действует.
         if (!outdoors) {
             reduceFreeze(player, 40);
+            removeColdEffect(player);
+            player.sendActionBar(Component.text("§aВы находитесь под укрытием"));
             return;
         }
 
-        // Полный комплект кожаной брони защищает от холода.
         if (hasFullLeatherArmor(player)) {
             reduceFreeze(player, 40);
+            removeColdEffect(player);
 
             player.sendActionBar(
-                    Component.text("§aВы защищены кожаной бронёй от холода")
+                    Component.text("§aКожаная броня защищает от холода")
             );
-
             return;
         }
 
-        // Источник тепла поблизости согревает игрока.
         if (isNearHeat(location)) {
             reduceFreeze(player, 40);
+            removeColdEffect(player);
 
             player.sendActionBar(
                     Component.text("§6Вы согреваетесь возле источника тепла")
             );
-
             return;
         }
 
-        // Тяжёлая броня ускоряет замерзание.
         if (hasHeavyArmor(player)) {
             player.setFreezeTicks(
                     Math.min(
@@ -341,7 +313,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             player.sendActionBar(
                     Component.text("§cТяжёлая броня ускоряет замерзание!")
             );
-
         } else {
             player.setFreezeTicks(
                     Math.min(
@@ -354,34 +325,70 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
                     Component.text("§bВам холодно! Найдите укрытие или тепло.")
             );
         }
+
+        applyColdEffect(player);
     }
 
     // =====================================================
-    // ПРОВЕРКА КОЖАНОЙ БРОНИ
+    // НОВЫЙ ЭФФЕКТ ЗАМЕРЗАНИЯ
+    // =====================================================
+
+    private void applyColdEffect(Player player) {
+        int freeze = player.getFreezeTicks();
+        int maxFreeze = player.getMaxFreezeTicks();
+
+        if (maxFreeze <= 0) return;
+
+        double percentage = (double) freeze / maxFreeze;
+
+        if (percentage >= 0.80) {
+            player.addPotionEffect(new PotionEffect(
+                    PotionEffectType.SLOWNESS,
+                    60,
+                    1,
+                    true,
+                    false,
+                    true
+            ));
+        } else if (percentage >= 0.50) {
+            player.addPotionEffect(new PotionEffect(
+                    PotionEffectType.SLOWNESS,
+                    60,
+                    0,
+                    true,
+                    false,
+                    true
+            ));
+        } else if (percentage < 0.40) {
+            removeColdEffect(player);
+        }
+    }
+
+    private void removeColdEffect(Player player) {
+        player.removePotionEffect(PotionEffectType.SLOWNESS);
+    }
+
+    // =====================================================
+    // КОЖАНАЯ БРОНЯ
     // =====================================================
 
     private boolean hasFullLeatherArmor(Player player) {
         ItemStack[] armor = player.getInventory().getArmorContents();
 
-        if (armor.length < 4) {
-            return false;
-        }
+        if (armor.length < 4) return false;
 
         return armor[0] != null
                 && armor[0].getType() == Material.LEATHER_BOOTS
-
                 && armor[1] != null
                 && armor[1].getType() == Material.LEATHER_LEGGINGS
-
                 && armor[2] != null
                 && armor[2].getType() == Material.LEATHER_CHESTPLATE
-
                 && armor[3] != null
                 && armor[3].getType() == Material.LEATHER_HELMET;
     }
 
     // =====================================================
-    // ПРОВЕРКА ТЯЖЁЛОЙ БРОНИ
+    // ТЯЖЁЛАЯ БРОНЯ
     // =====================================================
 
     private boolean hasHeavyArmor(Player player) {
@@ -395,26 +402,22 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     }
 
     // =====================================================
-    // ПРОВЕРКА ИСТОЧНИКОВ ТЕПЛА
+    // ИСТОЧНИКИ ТЕПЛА
     // =====================================================
 
     private boolean isNearHeat(Location location) {
         World world = location.getWorld();
 
-        if (world == null) {
-            return false;
-        }
+        if (world == null) return false;
 
         int centerX = location.getBlockX();
         int centerY = location.getBlockY();
         int centerZ = location.getBlockZ();
 
-        // Проверяем область радиусом 4 блока.
         for (int x = -4; x <= 4; x++) {
             for (int y = -4; y <= 4; y++) {
                 for (int z = -4; z <= 4; z++) {
 
-                    // Не проверяем углы за пределами радиуса.
                     if (x * x + y * y + z * z > 16) {
                         continue;
                     }
@@ -446,7 +449,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     }
 
     // =====================================================
-    // КОМАНДА /winter ON И /winter OFF
+    // КОМАНДА /WINTER
     // =====================================================
 
     @Override
@@ -479,6 +482,10 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         if (args[0].equalsIgnoreCase("off")) {
             enabled = false;
 
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                removeColdEffect(player);
+            }
+
             getConfig().set("enabled", false);
             saveConfig();
 
@@ -490,5 +497,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         return true;
     }
 }
+
 
 
