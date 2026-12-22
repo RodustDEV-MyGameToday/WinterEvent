@@ -326,16 +326,19 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             return;
         }
 
-        // В темноте ночью становится трудно видеть дорогу.
+        // Эффект длится 5 секунд.
+        // Проверка происходит раз в секунду,
+        // поэтому Darkness не должен мигать.
         player.addPotionEffect(
                 new PotionEffect(
                         PotionEffectType.DARKNESS,
-                        40,
+                        100,
                         0,
                         true,
                         false,
                         false
-                )
+                ),
+                true
         );
 
         darknessPlayers.add(player.getUniqueId());
@@ -375,13 +378,28 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
                 || player.getGameMode() == GameMode.SPECTATOR) {
 
             removeColdEffect(player);
+
+            sendTemperatureStatus(
+                    player,
+                    "Вы защищены от холода",
+                    NamedTextColor.GREEN
+            );
+
             return;
         }
 
         World world = player.getWorld();
 
         if (world.getEnvironment() != World.Environment.NORMAL) {
+
             removeColdEffect(player);
+
+            sendTemperatureStatus(
+                    player,
+                    "Холод здесь не действует",
+                    NamedTextColor.GREEN
+            );
+
             return;
         }
 
@@ -392,20 +410,44 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         boolean outdoors = highestY <= location.getBlockY();
 
         if (!outdoors) {
+
             reduceFreeze(player);
             removeColdEffect(player);
+
+            sendTemperatureStatus(
+                    player,
+                    "Вы находитесь в укрытии",
+                    NamedTextColor.GREEN
+            );
+
             return;
         }
 
         if (hasFullLeatherArmor(player)) {
+
             reduceFreeze(player);
             removeColdEffect(player);
+
+            sendTemperatureStatus(
+                    player,
+                    "Кожаная броня защищает от холода",
+                    NamedTextColor.GREEN
+            );
+
             return;
         }
 
         if (isNearHeat(player)) {
+
             reduceFreeze(player);
             removeColdEffect(player);
+
+            sendTemperatureStatus(
+                    player,
+                    "Вы согреваетесь возле источника тепла",
+                    NamedTextColor.GOLD
+            );
+
             return;
         }
 
@@ -419,48 +461,81 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         );
 
         applyColdEffect(player);
+
+        double percentage = (double) player.getFreezeTicks()
+                / player.getMaxFreezeTicks();
+
+        if (percentage >= 0.90) {
+
+            sendTemperatureStatus(
+                    player,
+                    "Критическое переохлаждение!",
+                    NamedTextColor.RED
+            );
+
+        } else if (percentage >= 0.70) {
+
+            sendTemperatureStatus(
+                    player,
+                    "Вы сильно замерзаете! Скорость снижена",
+                    NamedTextColor.RED
+            );
+
+        } else if (percentage >= 0.40) {
+
+            sendTemperatureStatus(
+                    player,
+                    "Вы начинаете замерзать...",
+                    NamedTextColor.GOLD
+            );
+
+        } else {
+
+            sendTemperatureStatus(
+                    player,
+                    "Вам холодно. Найдите источник тепла!",
+                    NamedTextColor.AQUA
+            );
+        }
     }
 
     private void applyColdEffect(Player player) {
 
-        int freezeTicks = player.getFreezeTicks();
-        int maxFreeze = player.getMaxFreezeTicks();
+        double percentage = (double) player.getFreezeTicks()
+                / player.getMaxFreezeTicks();
 
-        double percentage = (double) freezeTicks / maxFreeze;
+        if (percentage >= 0.90) {
 
-        if (percentage >= 0.80) {
+            applySlowness(player, 2);
 
-            player.addPotionEffect(
-                    new PotionEffect(
-                            PotionEffectType.SLOWNESS,
-                            60,
-                            1,
-                            true,
-                            false,
-                            true
-                    )
-            );
+        } else if (percentage >= 0.70) {
 
-            coldSlowPlayers.add(player.getUniqueId());
+            applySlowness(player, 1);
 
-        } else if (percentage >= 0.50) {
+        } else if (percentage >= 0.40) {
 
-            player.addPotionEffect(
-                    new PotionEffect(
-                            PotionEffectType.SLOWNESS,
-                            60,
-                            0,
-                            true,
-                            false,
-                            true
-                    )
-            );
+            applySlowness(player, 0);
 
-            coldSlowPlayers.add(player.getUniqueId());
+        } else {
 
-        } else if (percentage < 0.40) {
             removeColdEffect(player);
         }
+    }
+
+    private void applySlowness(Player player, int amplifier) {
+
+        PotionEffect effect = new PotionEffect(
+                PotionEffectType.SLOWNESS,
+                60,
+                amplifier,
+                true,
+                false,
+                true
+        );
+
+        player.addPotionEffect(effect, true);
+
+        coldSlowPlayers.add(player.getUniqueId());
     }
 
     private void removeColdEffect(Player player) {
@@ -474,6 +549,21 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         player.setFreezeTicks(
                 Math.max(0, player.getFreezeTicks() - 40)
+        );
+    }
+
+    // =====================================================
+    // СООБЩЕНИЯ ACTIONBAR
+    // =====================================================
+
+    private void sendTemperatureStatus(
+            Player player,
+            String message,
+            NamedTextColor color
+    ) {
+
+        player.sendActionBar(
+                Component.text(message, color)
         );
     }
 
@@ -559,6 +649,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     ) {
 
         if (!sender.hasPermission("winterevent.admin")) {
+
             sender.sendMessage(
                     Component.text(
                             "У тебя нет прав!",
@@ -570,6 +661,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         }
 
         if (args.length == 0) {
+
             sender.sendMessage(
                     Component.text(
                             "Использование: /winter <on|off>",
