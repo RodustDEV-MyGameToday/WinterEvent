@@ -36,8 +36,8 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
     private boolean enabled;
 
-    // Переключатель снежных частиц
-    private boolean snowParticlesEnabled = true;
+    // Игроки, которые отключили снежные частицы только для себя.
+    private final Set<UUID> snowParticlesDisabledPlayers = new HashSet<>();
 
     private int snowChunkCursor = 0;
 
@@ -146,7 +146,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         getLogger().info("WinterEvent включён!");
 
-        // Проверка погоды каждые 10 секунд
+        // Проверка погоды каждые 10 секунд.
         Bukkit.getScheduler().runTaskTimer(
                 this,
                 this::disableVanillaWeather,
@@ -167,6 +167,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         coldSlowPlayers.clear();
         coldNauseaPlayers.clear();
         darknessPlayers.clear();
+        snowParticlesDisabledPlayers.clear();
     }
 
     // =====================================================
@@ -260,14 +261,14 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
     private void processSnowParticles() {
 
-        // Если частицы выключены, не создаём их.
-        if (!snowParticlesEnabled) {
-            return;
-        }
-
         ThreadLocalRandom random = ThreadLocalRandom.current();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
+
+            // Частицы отключены только для этого игрока.
+            if (snowParticlesDisabledPlayers.contains(player.getUniqueId())) {
+                continue;
+            }
 
             if (player.getWorld().getEnvironment()
                     != World.Environment.NORMAL) {
@@ -400,7 +401,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     // СИСТЕМА ПЕРЕОХЛАЖДЕНИЯ
     // =====================================================
 
-    // Полностью отключает дождь и грозу в обычном мире
+    // Полностью отключает дождь и грозу в обычном мире.
     private void disableVanillaWeather() {
         for (World world : Bukkit.getWorlds()) {
             if (world.getEnvironment() != World.Environment.NORMAL) {
@@ -410,7 +411,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             world.setStorm(false);
             world.setThundering(false);
 
-            // Устанавливаем максимально длительную ясную погоду
+            // Устанавливаем максимально длительную ясную погоду.
             world.setWeatherDuration(Integer.MAX_VALUE);
             world.setThunderDuration(Integer.MAX_VALUE);
         }
@@ -783,6 +784,59 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             String[] args
     ) {
 
+        // Персональные команды частиц доступны всем игрокам.
+        if (args.length == 2
+                && args[0].equalsIgnoreCase("particles")) {
+
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(
+                        Component.text(
+                                "Эту команду может использовать только игрок.",
+                                NamedTextColor.RED
+                        )
+                );
+                return true;
+            }
+
+            if (args[1].equalsIgnoreCase("on")) {
+
+                snowParticlesDisabledPlayers.remove(player.getUniqueId());
+
+                player.sendMessage(
+                        Component.text(
+                                "Снежные частицы включены!",
+                                NamedTextColor.GREEN
+                        )
+                );
+
+                return true;
+            }
+
+            if (args[1].equalsIgnoreCase("off")) {
+
+                snowParticlesDisabledPlayers.add(player.getUniqueId());
+
+                player.sendMessage(
+                        Component.text(
+                                "Снежные частицы отключены только для вас!",
+                                NamedTextColor.RED
+                        )
+                );
+
+                return true;
+            }
+
+            player.sendMessage(
+                    Component.text(
+                            "Использование: /winter particles <on|off>",
+                            NamedTextColor.YELLOW
+                    )
+            );
+
+            return true;
+        }
+
+        // Все остальные команды требуют права администратора.
         if (!sender.hasPermission("winterevent.admin")) {
 
             sender.sendMessage(
@@ -800,47 +854,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             sender.sendMessage(
                     Component.text(
                             "Использование: /winter <on|off|particles on|off>",
-                            NamedTextColor.YELLOW
-                    )
-            );
-
-            return true;
-        }
-
-        // Включение и отключение снежных частиц.
-        if (args.length == 2 && args[0].equalsIgnoreCase("particles")) {
-
-            if (args[1].equalsIgnoreCase("on")) {
-
-                snowParticlesEnabled = true;
-
-                sender.sendMessage(
-                        Component.text(
-                                "Снежные частицы включены!",
-                                NamedTextColor.GREEN
-                        )
-                );
-
-                return true;
-            }
-
-            if (args[1].equalsIgnoreCase("off")) {
-
-                snowParticlesEnabled = false;
-
-                sender.sendMessage(
-                        Component.text(
-                                "Снежные частицы отключены!",
-                                NamedTextColor.RED
-                        )
-                );
-
-                return true;
-            }
-
-            sender.sendMessage(
-                    Component.text(
-                            "Использование: /winter particles <on|off>",
                             NamedTextColor.YELLOW
                     )
             );
