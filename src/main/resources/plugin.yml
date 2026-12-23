@@ -6,8 +6,7 @@ api-version: '26.3'
 commands:
   winter:
     description: Управление зимним событием
-    usage: /winter <on|off>
-    permission: winterevent.admin
+    usage: /winter <on|off|particles on|off>
 
 permissions:
   winterevent.admin:
