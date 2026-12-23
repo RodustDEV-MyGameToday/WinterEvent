@@ -91,6 +91,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
     @Override
     public void onEnable() {
+        
 
         saveDefaultConfig();
 
@@ -142,6 +143,14 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         );
 
         getLogger().info("WinterEvent включён!");
+
+        // Проверка погоды каждые 10 секунд
+        Bukkit.getScheduler().runTaskTimer(
+                this,
+                this::disableVanillaWeather,
+                1L,
+                200L
+            );
     }
 
     @Override
@@ -384,7 +393,24 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     // СИСТЕМА ПЕРЕОХЛАЖДЕНИЯ
     // =====================================================
 
+    // Полностью отключает дождь и грозу в обычном мире
+    private void disableVanillaWeather() {
+        for (World world : Bukkit.getWorlds()) {
+            if (world.getEnvironment() != World.Environment.NORMAL) {
+            continue;
+            }
+
+            world.setStorm(false);
+            world.setThundering(false);
+
+            // Устанавливаем максимально длительную ясную погоду
+            world.setWeatherDuration(Integer.MAX_VALUE);
+            world.setThunderDuration(Integer.MAX_VALUE);
+        }
+    }
+
     private void checkPlayerTemperature(Player player) {
+        
 
         UUID uuid = player.getUniqueId();
 
