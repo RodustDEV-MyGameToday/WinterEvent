@@ -36,6 +36,9 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
     private boolean enabled;
 
+    // Переключатель снежных частиц
+    private boolean snowParticlesEnabled = true;
+
     private int snowChunkCursor = 0;
 
     private final Set<UUID> coldSlowPlayers = new HashSet<>();
@@ -91,7 +94,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
     @Override
     public void onEnable() {
-        
 
         saveDefaultConfig();
 
@@ -150,7 +152,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
                 this::disableVanillaWeather,
                 1L,
                 200L
-            );
+        );
     }
 
     @Override
@@ -257,6 +259,11 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     // =====================================================
 
     private void processSnowParticles() {
+
+        // Если частицы выключены, не создаём их.
+        if (!snowParticlesEnabled) {
+            return;
+        }
 
         ThreadLocalRandom random = ThreadLocalRandom.current();
 
@@ -397,7 +404,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     private void disableVanillaWeather() {
         for (World world : Bukkit.getWorlds()) {
             if (world.getEnvironment() != World.Environment.NORMAL) {
-            continue;
+                continue;
             }
 
             world.setStorm(false);
@@ -410,7 +417,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
     }
 
     private void checkPlayerTemperature(Player player) {
-        
 
         UUID uuid = player.getUniqueId();
 
@@ -793,7 +799,48 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
             sender.sendMessage(
                     Component.text(
-                            "Использование: /winter <on|off>",
+                            "Использование: /winter <on|off|particles on|off>",
+                            NamedTextColor.YELLOW
+                    )
+            );
+
+            return true;
+        }
+
+        // Включение и отключение снежных частиц.
+        if (args.length == 2 && args[0].equalsIgnoreCase("particles")) {
+
+            if (args[1].equalsIgnoreCase("on")) {
+
+                snowParticlesEnabled = true;
+
+                sender.sendMessage(
+                        Component.text(
+                                "Снежные частицы включены!",
+                                NamedTextColor.GREEN
+                        )
+                );
+
+                return true;
+            }
+
+            if (args[1].equalsIgnoreCase("off")) {
+
+                snowParticlesEnabled = false;
+
+                sender.sendMessage(
+                        Component.text(
+                                "Снежные частицы отключены!",
+                                NamedTextColor.RED
+                        )
+                );
+
+                return true;
+            }
+
+            sender.sendMessage(
+                    Component.text(
+                            "Использование: /winter particles <on|off>",
                             NamedTextColor.YELLOW
                     )
             );
@@ -842,7 +889,7 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         sender.sendMessage(
                 Component.text(
-                        "Использование: /winter <on|off>",
+                        "Использование: /winter <on|off|particles on|off>",
                         NamedTextColor.YELLOW
                 )
         );
@@ -850,5 +897,3 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         return true;
     }
 }
-
-
