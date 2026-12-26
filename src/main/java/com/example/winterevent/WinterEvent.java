@@ -13,6 +13,8 @@ import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.type.Snow;
+import org.bukkit.block.data.type.Slab;
+import org.bukkit.block.data.type.Stairs;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -234,7 +236,14 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
         Block highest = world.getHighestBlockAt(x, z);
         Material type = highest.getType();
 
+        // Не накапливаем снег на полублоках и ступеньках.
+        // Также проверяем опору уже существующего снежного слоя.
         if (type == Material.SNOW) {
+            Block support = highest.getRelative(0, -1, 0);
+            if (support.getBlockData() instanceof Slab
+                    || support.getBlockData() instanceof Stairs) {
+                return;
+            }
 
             Snow snow = (Snow) highest.getBlockData();
 
@@ -244,6 +253,11 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
             }
 
         } else if (type.isSolid()) {
+
+            if (highest.getBlockData() instanceof Slab
+                    || highest.getBlockData() instanceof Stairs) {
+                return;
+            }
 
             Block above = highest.getRelative(0, 1, 0);
 
