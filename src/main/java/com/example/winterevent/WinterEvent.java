@@ -43,7 +43,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
     private final Set<UUID> coldSlowPlayers = new HashSet<>();
     private final Set<UUID> darknessPlayers = new HashSet<>();
-    private final Set<UUID> coldNauseaPlayers = new HashSet<>();
 
     private final Map<UUID, Integer> coldLevels = new HashMap<>();
 
@@ -165,7 +164,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         coldLevels.clear();
         coldSlowPlayers.clear();
-        coldNauseaPlayers.clear();
         darknessPlayers.clear();
         snowParticlesDisabledPlayers.clear();
     }
@@ -617,29 +615,13 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
             applySlowness(player, 2);
 
-            player.addPotionEffect(
-                    new PotionEffect(
-                            PotionEffectType.NAUSEA,
-                            100,
-                            0,
-                            true,
-                            false,
-                            false
-                    ),
-                    true
-            );
-
-            coldNauseaPlayers.add(player.getUniqueId());
-
         } else if (cold >= 50) {
 
             applySlowness(player, 1);
-            removeColdNausea(player);
 
         } else if (cold >= 25) {
 
             applySlowness(player, 0);
-            removeColdNausea(player);
 
         } else {
 
@@ -667,15 +649,6 @@ public class WinterEvent extends JavaPlugin implements CommandExecutor {
 
         if (coldSlowPlayers.remove(player.getUniqueId())) {
             player.removePotionEffect(PotionEffectType.SLOWNESS);
-        }
-
-        removeColdNausea(player);
-    }
-
-    private void removeColdNausea(Player player) {
-
-        if (coldNauseaPlayers.remove(player.getUniqueId())) {
-            player.removePotionEffect(PotionEffectType.NAUSEA);
         }
     }
 
